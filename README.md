@@ -34,7 +34,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (bot, mut events) = Bot::run(config).await?;
     while let Some(event) = events.recv().await {
         if let Event::Message(msg) = event {
-            bot.send(&msg.session_id, &msg.content, false).await?;
+            let content = if msg.content.is_empty() && !msg.attachments.is_empty() {
+                "Photo received."
+            } else {
+                &msg.content
+            };
+            bot.send(&msg.session_id, content, false).await?;
         }
     }
     Ok(())
@@ -63,6 +68,7 @@ in `tests/`.
 - `bot.send_keyboard(session_id, content, options) -> Message` — post a message with one-tap answer options, see [Keyboards](#keyboards).
 - `bot.edit(session_id, message_id, content, keyboard) -> Message` — change a bot-authored message (`content`, `keyboard` or both); replacing an answered keyboard fails with 409.
 - `bot.delete(session_id, message_id)` — remove a bot-authored message.
+- `bot.download_attachment(&attachment.id).await?` — download an entry from `message.attachments` as a `Vec<u8>`. A photo message can have empty `content`.
 - `bot.typing(session_id)` — show a typing indicator for a few seconds; repeat every 3-4s while working.
 - `bot.broadcast(content, keyboard, silent) -> Broadcast` / `bot.broadcast_status(id)` — send one message to each connected account’s oldest chat as a paced server-side job; each user gets their own copy and keyboard.
 - `bot.register_settings(&[SettingField])` — publish the per-session settings schema (`toggle`, `select`, `text`, `time`); every `Session` carries the effective `settings`, changes arrive as `Event::Settings`.

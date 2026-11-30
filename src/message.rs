@@ -26,9 +26,28 @@ pub struct PreviewImage {
     pub height: u32,
 }
 
+/// A session-scoped file embedded in a message.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub id: String,
+    pub kind: String,
+    pub mime: String,
+    pub size: u64,
+    pub name: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub thumb: bool,
+    pub url: Option<String>,
+    pub thumbnail_url: Option<String>,
+}
+
 /// A single chat message, as returned by the API.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Message {
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
     #[serde(default)]
     pub stream: Option<MessageStream>,
     #[serde(default)]
@@ -334,6 +353,19 @@ impl Bot {
                 None,
             )
             .await
+    }
+
+    /// Fetches the private contents of a chat attachment using the bot's token.
+    pub async fn download_attachment(&self, id: &str) -> Result<Vec<u8>, Error> {
+        let mut url = reqwest::Url::parse(crate::bot::API_HOST).expect("valid API URL");
+        url.path_segments_mut()
+            .expect("HTTP API URL")
+            .extend(["attachments", id]);
+        let response = self
+            .inner
+            .request(Method::GET, url.path(), None, "*/*")
+            .await?;
+        Ok(response.bytes().await?.to_vec())
     }
 }
 

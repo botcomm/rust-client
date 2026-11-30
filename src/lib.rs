@@ -26,8 +26,8 @@ pub use collection::{CollectionField, CollectionItem, CollectionRequest, Collect
 pub use command::{Command, CommandInput};
 pub use http::Error;
 pub use message::{
-    EditOptions, Keyboard, KeyboardOption, LinkPreview, Message, MessageStream, PreviewImage,
-    SendOptions,
+    Attachment, EditOptions, Keyboard, KeyboardOption, LinkPreview, Message, MessageStream,
+    PreviewImage, SendOptions,
 };
 pub use session::{Session, SessionSettings, SessionUser, SettingField};
 pub use updates::Event;

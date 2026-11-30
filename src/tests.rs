@@ -108,13 +108,71 @@ mod recovery_contract {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
 
+    fn test_bot(listener: &TcpListener) -> Bot {
+        let (stop_tx, _) = watch::channel(false);
+        Bot {
+            inner: Arc::new(Inner {
+                api_host: format!("http://{}", listener.local_addr().unwrap()),
+                id: "bot".into(),
+                client_id: "id".into(),
+                client_secret: "secret".into(),
+                http: reqwest::Client::new(),
+                stream: reqwest::Client::new(),
+                token: RwLock::new("token".into()),
+                argument_commands: AtomicBool::new(false),
+                commands: RwLock::new(HashMap::from([("/help".to_string(), false)])),
+                backfilled: Mutex::new(HashSet::new()),
+                stop_tx,
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn photo_only_messages_support_authenticated_binary_downloads() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let bot = test_bot(&listener);
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(socket.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line, "GET /attachments/a%2Fb HTTP/1.1\r\n");
+            let headers: Vec<_> = reader
+                .lines()
+                .map(Result::unwrap)
+                .take_while(|line| !line.is_empty())
+                .collect();
+            assert!(headers
+                .iter()
+                .any(|line| line.eq_ignore_ascii_case("Authorization: Bearer token")));
+            assert!(headers
+                .iter()
+                .any(|line| line.eq_ignore_ascii_case("Accept: */*")));
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 3\r\n\r\n\xff\0\x80").unwrap();
+        });
+        let (tx, mut rx) = mpsc::channel(1);
+        let frame = r#"{"type":"message","data":{"id":"m","sessionID":"s","authorID":"u","content":"","authorTS":"2026-01-02T03:04:05Z","createTS":"2026-01-02T03:04:05Z","attachments":[{"id":"a/b","kind":"image","mime":"image/png","size":3,"thumbnailUrl":"/thumb"}]}}"#;
+        dispatch(&bot.inner, frame, &tx).await;
+        let Some(Event::Message(msg)) = rx.try_recv().ok() else {
+            panic!("expected a photo message");
+        };
+        assert!(msg.content.is_empty());
+        let photo = &msg.attachments[0];
+        assert_eq!(photo.thumbnail_url.as_deref(), Some("/thumb"));
+        assert_eq!(
+            bot.download_attachment(&photo.id).await.unwrap(),
+            [255, 0, 128]
+        );
+        server.join().unwrap();
+    }
+
     #[tokio::test]
     async fn all_pages_order_ack_and_dedup() {
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../testdata/recovery.json")).unwrap();
         let messages = fixture["messages"].as_array().unwrap().clone();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
+        let bot = test_bot(&listener);
         let (tx, mut rx) = mpsc::channel(512);
         let server_tx = tx.clone();
         let server = std::thread::spawn(move || {
@@ -182,20 +240,7 @@ mod recovery_contract {
             }
             reads
         });
-        let (stop_tx, _) = watch::channel(false);
-        let inner = Arc::new(Inner {
-            api_host: format!("http://{addr}"),
-            id: "bot".into(),
-            client_id: "id".into(),
-            client_secret: "secret".into(),
-            http: reqwest::Client::new(),
-            stream: reqwest::Client::new(),
-            token: RwLock::new("token".into()),
-            argument_commands: AtomicBool::new(false),
-            commands: RwLock::new(HashMap::from([("/help".to_string(), false)])),
-            backfilled: Mutex::new(HashSet::new()),
-            stop_tx,
-        });
+        let inner = bot.inner;
         backfill(&inner, &tx).await;
         let reads = server.join().unwrap();
         for (i, id) in reads.iter().enumerate() {

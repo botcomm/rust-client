@@ -27,13 +27,23 @@ impl Inner {
         path: &str,
         body: Option<serde_json::Value>,
     ) -> Result<reqwest::Response, Error> {
+        self.request(method, path, body, "application/json").await
+    }
+
+    pub(super) async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+        accept: &str,
+    ) -> Result<reqwest::Response, Error> {
         let mut retried = false;
         loop {
             let token = self.token.read().await.clone();
             let mut req = self
                 .http
                 .request(method.clone(), format!("{}{path}", self.api_host))
-                .header(reqwest::header::ACCEPT, "application/json")
+                .header(reqwest::header::ACCEPT, accept)
                 .bearer_auth(token);
             if let Some(body) = &body {
                 req = req.json(body);

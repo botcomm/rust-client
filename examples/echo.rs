@@ -45,7 +45,12 @@ async fn main() {
             event = events.recv() => match event {
                 Some(Event::Message(msg)) => {
                     let _ = bot.typing(&msg.session_id).await;
-                    match bot.send(&msg.session_id, &msg.content, false).await {
+                    let content = if msg.content.is_empty() && !msg.attachments.is_empty() {
+                        "Photo received."
+                    } else {
+                        &msg.content
+                    };
+                    match bot.send(&msg.session_id, content, false).await {
                         Ok(sent) => log::info!("echoed as {}", sent.id),
                         Err(err) => log::error!("failed to reply: {err}"),
                     }
